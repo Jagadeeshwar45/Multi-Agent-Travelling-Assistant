@@ -4,7 +4,7 @@ A multi-agent AI travel planner built on **LangGraph**, orchestrating specialize
 
 ### 🔗 Live Demo
 
-**[Open the app →](PASTE_YOUR_STREAMLIT_DEPLOYED_LINK_HERE)**
+**[Open the app →](https://jagadeeshwar45-multi-agent-travelling-assistant-app-njzj3n.streamlit.app/)**
 
 ---
 
@@ -153,7 +153,7 @@ The connection and compiled graph are cached process-wide via `st.cache_resource
 ### Prerequisites
 
 - Python 3.13+
-- A PostgreSQL database (local or hosted — e.g. Neon, Supabase)
+- A hosted PostgreSQL database (free tier works — Supabase or Neon; see *Database setup* below)
 - API keys: [Groq](https://console.groq.com), [Tavily](https://tavily.com), [AviationStack](https://aviationstack.com), [OpenWeather](https://openweathermap.org/api)
 
 ### Installation
@@ -166,6 +166,20 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
+### Database setup (Supabase, free tier)
+
+This app needs a real, internet-reachable PostgreSQL instance — `localhost` will not work once deployed, and Streamlit Cloud cannot host Postgres itself.
+
+1. Create a free project at [supabase.com](https://supabase.com) and set a database password.
+2. Open **Connect** on your project dashboard → select the **Direct** tab (connection string) → choose **Session pooler** mode (not "Direct connection" — Supabase's direct connection is IPv6-only on the free tier, and Streamlit Cloud is IPv4-only, so the session pooler is required for this deployment).
+3. Copy the connection string and substitute your real password:
+   ```
+   postgresql://postgres.xxxxxxxxxxxxx:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
+   ```
+4. Use this as `DATABASE_URL` below (and in Streamlit secrets when deployed).
+
+> Free-tier Supabase projects pause after a week of inactivity — if the app suddenly can't connect after being idle, check the dashboard for a "resume" prompt; the connection string stays the same after resuming.
+
 ### Configuration
 
 Create a `.env` file in the project root:
@@ -175,10 +189,12 @@ GROQ_API_KEY=...
 TAVILY_API_KEY=...
 AVIATIONSTACK_API_KEY=...
 OPENWEATHER_API_KEY=...
-DATABASE_URL=postgresql://user:password@host:5432/dbname
+DATABASE_URL=postgresql://postgres.xxxxxxxxxxxxx:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require
 ```
 
 > Note: the AviationStack key is read under either `AVIATIONSTACK_API_KEY` or `AVIATION_STACK_API_KEY` — keep one consistent name across `.env` and any deployment secrets.
+>
+> `main.py` validates `DATABASE_URL` at startup and raises a clear error if it's missing or still points at `localhost`/`127.0.0.1`, instead of failing deep inside a `psycopg` connection error.
 
 ### Run locally
 
@@ -192,15 +208,27 @@ streamlit run app.py
 
 This app is deployed on **Streamlit Community Cloud**:
 
-[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](PASTE_YOUR_STREAMLIT_DEPLOYED_LINK_HERE)
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://jagadeeshwar45-multi-agent-travelling-assistant-app-njzj3n.streamlit.app/)
 
-**Live app:** `PASTE_YOUR_STREAMLIT_DEPLOYED_LINK_HERE`
+### Secrets
 
-Notes on how the deployment is set up:
+Streamlit Cloud does not read `.env` files — secrets are configured separately via the dashboard (**App → Settings → Secrets**), in TOML format:
 
-- Secrets (API keys, `DATABASE_URL`) are read via `st.secrets`, with local `.env` as a fallback for development — see `get_secret()` in `mcp_client.py`
+```toml
+GROQ_API_KEY = "..."
+TAVILY_API_KEY = "..."
+AVIATIONSTACK_API_KEY = "..."
+OPENWEATHER_API_KEY = "..."
+DATABASE_URL = "postgresql://postgres.xxxxxxxxxxxxx:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require"
+```
+
+`get_secret()` in `mcp_client.py` reads from `st.secrets` first, falling back to `os.getenv()` for local development — so the same code path works in both environments.
+
+### How the deployment is set up
+
 - MCP stdio servers are launched via `sys.executable`, so they run inside whatever Python environment `requirements.txt` builds (no hardcoded local paths)
 - `aviationstack-mcp` installs directly from PyPI as part of `requirements.txt`
+- `DATABASE_URL` must point to a hosted Postgres instance (e.g. Supabase **session pooler**, port 5432) reachable over IPv4 — see *Database setup* above
 - The compiled graph and Postgres connection are cached via `st.cache_resource` to avoid reconnecting on every UI rerun
 - Python version is pinned via `runtime.txt` / Streamlit's Advanced Settings to satisfy `aviationstack-mcp`'s Python 3.13+ requirement
 
@@ -211,3 +239,5 @@ Notes on how the deployment is set up:
 - Each MCP stdio server call currently opens a fresh subprocess/session rather than reusing a long-lived connection — acceptable for this use case's latency budget, but a candidate for optimization at higher request volume.
 - Destination extraction (`extract_destination`) relies on a single LLM call with no structured-output validation; ambiguous queries (e.g. multi-city trips) may resolve to an unintended single destination for the weather lookup.
 - No automated test suite yet — agent behavior is currently validated manually via the Streamlit UI.
+- Supabase's free tier pauses inactive projects after ~7 days; the first request after a long idle period may briefly fail or time out while the database resumes.
+
