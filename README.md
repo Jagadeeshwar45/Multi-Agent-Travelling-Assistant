@@ -6,8 +6,6 @@ A multi-agent AI travel planner built on **LangGraph**, orchestrating specialize
 
 **[Open the app →](PASTE_YOUR_STREAMLIT_DEPLOYED_LINK_HERE)**
 
-*(Hosted on Streamlit Community Cloud. First load may take a few seconds while the app wakes up if it's been idle.)*
-
 ---
 
 ## Overview
@@ -31,26 +29,63 @@ This system takes a single natural-language travel request (e.g. *"Plan a 7-day 
 
 ```mermaid
 flowchart TD
-    U[User Query<br/>Streamlit UI] --> G[LangGraph StateGraph]
+    U["🧑 User Query<br/>Streamlit UI"] --> G["🔗 LangGraph StateGraph"]
+    G <--> CKPT[("🐘 PostgreSQL<br/>Checkpointer")]
 
-    G --> A1[Flight Agent]
-    A1 --> A2[Hotel Agent]
-    A2 --> A3[Weather Agent]
-    A3 --> A4[Itinerary Agent]
-    A4 --> R[Final Itinerary<br/>rendered + downloadable]
+    subgraph AGENTS["Agent Pipeline"]
+        direction TB
+        A1["✈️ Flight Agent"] --> A2["🏨 Hotel Agent"] --> A3["🌦️ Weather Agent"] --> A4["🗓️ Itinerary Agent"]
+    end
 
-    A1 -.MCP stdio.-> MCP1[AviationStack<br/>MCP Server]
-    A2 -.MCP HTTP.-> MCP2[Tavily<br/>MCP Server]
-    A3 -.MCP stdio.-> MCP3[Custom Weather<br/>MCP Server]
+    G --> A1
+    A4 --> R["✅ Final Itinerary<br/>rendered + downloadable"]
 
-    MCP1 -.-> EXT1[(AviationStack API)]
-    MCP2 -.-> EXT2[(Tavily Search API)]
-    MCP3 -.-> EXT3[(OpenWeather API)]
+    subgraph MCP["MCP Servers"]
+        direction TB
+        M1["AviationStack<br/>MCP Server"]
+        M2["Tavily<br/>MCP Server"]
+        M3["Custom Weather<br/>MCP Server"]
+    end
 
-    A1 & A2 & A3 & A4 -.LLM calls.-> LLM[Groq API<br/>Llama 3.3 70B]
+    A1 -- "MCP · stdio" --> M1
+    A2 -- "MCP · HTTP" --> M2
+    A3 -- "MCP · stdio" --> M3
 
-    G <--> CKPT[(PostgreSQL<br/>Checkpointer)]
+    subgraph APIS["External APIs"]
+        direction TB
+        E1[("AviationStack API")]
+        E2[("Tavily Search API")]
+        E3[("OpenWeather API")]
+    end
+
+    M1 --> E1
+    M2 --> E2
+    M3 --> E3
+
+    LLM["🧠 Groq API<br/>Llama 3.3 70B"]
+    A1 -. "LLM call" .-> LLM
+    A4 -. "LLM call" .-> LLM
+
+    classDef userNode fill:#1a3a5c,stroke:#4ea8f0,stroke-width:2px,color:#ffffff
+    classDef graphNode fill:#0d4a8a,stroke:#4ea8f0,stroke-width:2px,color:#ffffff
+    classDef agentNode fill:#0e1a2e,stroke:#3a7bd5,stroke-width:2px,color:#ffffff
+    classDef mcpNode fill:#1e3050,stroke:#7ab8f5,stroke-width:2px,color:#ffffff
+    classDef apiNode fill:#2a1a4a,stroke:#b08aff,stroke-width:2px,color:#ffffff
+    classDef llmNode fill:#0a3d2a,stroke:#4ed68f,stroke-width:2px,color:#ffffff
+    classDef resultNode fill:#1a6b3a,stroke:#4ed68f,stroke-width:2px,color:#ffffff
+    classDef dbNode fill:#3a2a0a,stroke:#e0b35a,stroke-width:2px,color:#ffffff
+
+    class U userNode
+    class G graphNode
+    class A1,A2,A3,A4 agentNode
+    class M1,M2,M3 mcpNode
+    class E1,E2,E3 apiNode
+    class LLM llmNode
+    class R resultNode
+    class CKPT dbNode
 ```
+
+**Legend:** solid arrows = sequential pipeline flow · dashed arrows = LLM calls · `MCP · stdio` / `MCP · HTTP` labels indicate the transport each agent uses to reach its MCP server.
 
 ### Agent pipeline
 
